@@ -200,6 +200,10 @@ final class TestingHelpersTest extends TestCase
         $this->assertTrue($invoice->isPaid());
         $this->assertSame('INV-0042', $invoice->number);
         $this->assertNotNull($invoice->viewedAt);
+        $this->assertNull($invoice->customerBusinessName);
+        $this->assertNull($invoice->customerTaxId);
+        $this->assertNull($invoice->customerAddress);
+        $this->assertFalse($invoice->collectBillingDetails);
         $this->assertCount(1, $invoice->charges);
         $this->assertSame('paid', $invoice->charges[0]['status']);
     }
@@ -274,11 +278,14 @@ final class TestingHelpersTest extends TestCase
 
         $this->assertNotNull($customer);
         $this->assertSame([
-            'email', 'name', 'ip_address', 'ip_country', 'ip_asn', 'ip_network', 'user_agent', 'reference', 'phone', 'country', 'metadata',
+            'email', 'name', 'business_name', 'tax_id', 'address', 'ip_address', 'ip_country', 'ip_asn', 'ip_network', 'user_agent', 'reference', 'phone', 'country', 'metadata',
         ], array_keys($customer->toArray()));
         $this->assertNull($customer->ipCountry);
         $this->assertNull($customer->ipAsn);
         $this->assertNull($customer->ipNetwork);
+        $this->assertNull($customer->businessName);
+        $this->assertNull($customer->taxId);
+        $this->assertNull($customer->address);
         $this->assertSame('T1', $hidden?->ipCountry);
         $this->assertSame(24940, $hidden->ipAsn);
         $this->assertSame('Hetzner Online GmbH', $hidden->ipNetwork);
