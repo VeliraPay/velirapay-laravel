@@ -2,9 +2,10 @@
 
 All notable changes to this package are documented here. It follows [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.6.13 - 2026-11-29
 
-- Fake charges carry the customer's `business_name`, `tax_id` and `address`, and fake invoices `customer_business_name`, `customer_tax_id`, `customer_address` and `collect_billing_details`, null or false, as VeliraPay delivers them without billing details. The README's `$charge->customer` and `$invoice` reach them as properties (`businessName`, `taxId`, `address`; `customerBusinessName`, `customerTaxId`, `customerAddress`, `collectBillingDetails`) with the PHP library release that adds them; raise `velirapay/velirapay-php` in `composer.json` to that version when it is out.
+- Requires `velirapay/velirapay-php` 0.6.18, the first version whose charges, invoices and payment links carry billing details: `$charge->customer->businessName`, `taxId` and `address`, and `$invoice->customerBusinessName`, `customerTaxId`, `customerAddress` and `collectBillingDetails`.
+- Fake charges carry the customer's `business_name`, `tax_id` and `address`, and fake invoices `customer_business_name`, `customer_tax_id`, `customer_address` and `collect_billing_details`, null or false, as VeliraPay delivers them without billing details.
 
 ## 0.6.12 - 2026-11-28
 
