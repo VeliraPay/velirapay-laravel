@@ -137,7 +137,7 @@ VeliraPay::charges()->recordRefund($charge->id, [
 VeliraPay::charges()->cancel($charge->id); // only while it is pending and no transfer to it has been seen
 ```
 
-A charge whose confirmed payment fell short of your tolerance is underpaid, and money that reaches a charge after it expired or was canceled, or tops up an underpaid charge after its rate lock ended, is a late payment. Both wait for you to accept them, in the dashboard or with `accept()`, which settles the charge for what arrived and sends `ChargePaid`. It throws a `ConflictException` while a payment to an underpaid charge is still confirming. A late payment on top of a charge already paid is counted automatically.
+A charge whose confirmed payment fell short of your tolerance is underpaid, and money that reaches a charge after it expired or was canceled, or tops up an underpaid charge after its rate lock ended, is a late payment. Both wait for you to accept them, in the dashboard or with `accept()`, which settles the charge for what arrived and sends `ChargePaid` with `acceptedAt` set. It throws a `ConflictException` while a payment to an underpaid charge is still confirming. A late payment on top of a charge already paid is counted automatically.
 
 TRX and USDT on Tron are paid into the same kind of address, and customers sometimes send the one they were not asked for. A charge that expired or was canceled with nothing of its own coin while the other arrived is quoted again in what arrived, once at most: the same charge, with the same id and `fiatAmount`, now has the new coin's `asset`, `assetAmount`, `exchangeRate` and `networkSurcharge`, and `$charge->switchedFrom` keeps the first quote, its `asset`, `assetAmount`, `exchangeRate` and `switchedAt`. It is `null` for every other charge. The transfer waits as a late payment, and once you accept it, `ChargePaid` and the payout follow in the new coin.
 
@@ -438,7 +438,7 @@ Each webhook is dispatched as an event carrying the charge or invoice:
 | --- | --- | --- |
 | `charge.created` | `ChargeCreated` | A charge was opened and its rate locked. |
 | `charge.payment_detected` | `ChargePaymentDetected` | A transfer was seen on-chain and is gathering confirmations. |
-| `charge.paid` | `ChargePaid` | The payment is confirmed. Fulfil the order. |
+| `charge.paid` | `ChargePaid` | The charge is paid: fulfil the order. When its `acceptedAt` is set, you accepted a short or late payment as paid, perhaps only to refund it, so hold the order for a person to decide. |
 | `charge.underpaid` | `ChargeUnderpaid` | A confirmed payment fell short of your tolerance. |
 | `charge.late_payment` | `ChargeLatePayment` | Funds arrived after the charge expired or was canceled, after an underpaid charge's rate lock ended, or on top of a charge already paid. |
 | `charge.refunded` | `ChargeRefunded` | You recorded that funds were sent back to the customer. |
@@ -447,12 +447,12 @@ Each webhook is dispatched as an event carrying the charge or invoice:
 | `invoice.created` | `InvoiceCreated` | An invoice was issued. |
 | `invoice.sent` | `InvoiceSent` | The invoice, or a reminder of it, was emailed to the customer. |
 | `invoice.viewed` | `InvoiceViewed` | The customer opened the invoice for the first time. |
-| `invoice.paid` | `InvoicePaid` | One of the invoice's charges was paid, which settles it. |
+| `invoice.paid` | `InvoicePaid` | One of the invoice's charges was paid, which settles it: fulfil the order. When that charge's `accepted_at` is set, you accepted a short or late payment as paid, perhaps only to refund it, so hold the order for a person to decide. |
 | `invoice.voided` | `InvoiceVoided` | The invoice was withdrawn and can no longer be paid. |
 | `payout.sent` | `PayoutSent` | Your share of a paid charge was broadcast and is waiting for the chain to confirm it. |
 | `payout.confirmed` | `PayoutConfirmed` | The chain confirmed the payout, so the money has reached your address. |
 
-The classes live in `VeliraPay\Laravel\Events`. Charge events have `$event->charge`, invoice events `$event->invoice`, payout events `$event->charge` and `$event->payout`, and all of them `$event->webhook`, the delivery itself. Book the money on `PayoutConfirmed`: a broadcast payout can still be dropped or fail and go out again, so `PayoutSent` can arrive more than once for a charge. `ChargePaymentDetected` and `ChargeLatePayment` also have `$event->transaction`, the transfer that was seen: its `txid`, `amount`, `confirmations`, `requiredConfirmations` and `explorerUrl`. Both are sent when the transfer is first seen, usually before it has any confirmations, except a top-up to an underpaid charge after its rate lock ended, which is announced as a late payment once it has confirmed. On `ChargePaymentDetected`, tell the customer their payment is on its way, but wait for `ChargePaid` to fulfil. A late payment to an expired, canceled or underpaid charge waits for you to accept it, which sends `ChargePaid`; one on top of a paid charge is counted automatically. `WebhookReceived` is also dispatched for every delivery, including types added to VeliraPay after this package was released.
+The classes live in `VeliraPay\Laravel\Events`. Charge events have `$event->charge`, invoice events `$event->invoice`, payout events `$event->charge` and `$event->payout`, and all of them `$event->webhook`, the delivery itself. Book the money on `PayoutConfirmed`: a broadcast payout can still be dropped or fail and go out again, so `PayoutSent` can arrive more than once for a charge. `ChargePaymentDetected` and `ChargeLatePayment` also have `$event->transaction`, the transfer that was seen: its `txid`, `amount`, `confirmations`, `requiredConfirmations` and `explorerUrl`. Both are sent when the transfer is first seen, usually before it has any confirmations, except a top-up to an underpaid charge after its rate lock ended, which is announced as a late payment once it has confirmed. On `ChargePaymentDetected`, tell the customer their payment is on its way, but wait for `ChargePaid` to fulfil. A late payment to an expired, canceled or underpaid charge waits for you to accept it, which sends `ChargePaid` with `acceptedAt` set; one on top of a paid charge is counted automatically. `WebhookReceived` is also dispatched for every delivery, including types added to VeliraPay after this package was released.
 
 A listener in `app/Listeners` is picked up by Laravel automatically:
 
@@ -491,7 +491,7 @@ class FulfilOrder implements ShouldQueue
             return;
         }
 
-        // You accepted a short or late payment as paid in the dashboard, perhaps only to refund it: a person decides.
+        // You accepted a short or late payment as paid, perhaps only to refund it: hold the order for a person to decide.
         if ($charge->acceptedAt !== null) {
             $order->holdForReview($charge->id);
 
@@ -509,7 +509,7 @@ Some things to know:
 
 - **Deliveries can repeat.** A retry, or a resend from the dashboard's delivery log, keeps the delivery's `$event->webhook->id`, but every endpoint gets a delivery of its own. `$event->webhook->eventId` is the same in all of them, and is the event's id in the events API. Make listeners safe to run twice, as above, or remember `$event->webhook->eventId ?? $event->webhook->id` and skip repeats; test deliveries have no `eventId`.
 - **Deliveries can arrive out of order.** A retried `ChargePaymentDetected` can come after `ChargePaid`. When the order matters, read the current state with `VeliraPay::charges()->retrieve($event->charge->id)` rather than trusting the payload.
-- **A paid invoice sends two events.** `ChargePaid`, for the charge that paid it, and `InvoicePaid`: fulfil on only one of them.
+- **A paid invoice sends two events.** `ChargePaid`, for the charge that paid it, and `InvoicePaid`: fulfil on only one of them. Before fulfilling on either, check `acceptedAt` on the charge that paid, `$event->charge` or the paid entry of `$event->invoice->charges` (as `accepted_at`). When it is set, you accepted a short or late payment as paid, perhaps only to refund it, so hold the order for a person to decide.
 - **Payment links and invoices by name.** `$event->charge->paymentLink` and `$event->charge->invoice` are the codes of the payment link a charge was made through and of the invoice it pays, and `$event->charge->paymentLinkTitle` and `$event->charge->invoiceNumber` their title and number, which webhooks carry and the API's answers do not.
 - **Queue slow work.** VeliraPay waits 15 seconds for an answer. A listener that throws turns the answer into a 500, so VeliraPay tries again later. Implement `ShouldQueue` for anything that takes time.
 - **Test deliveries.** The dashboard's "Send test event" button sends a sample `charge.paid`, whatever types the endpoint subscribes to, with `$event->webhook->test` set and no `eventId`. It dispatches `WebhookReceived` only, so your `ChargePaid` listeners never run on the sample charge.
