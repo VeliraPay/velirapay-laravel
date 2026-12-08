@@ -2,6 +2,10 @@
 
 All notable changes to this package are documented here. It follows [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- Fake charges carry `processing_surcharge`, null, and `processing_fee_paid_by`, `merchant`, after `network_surcharge`, and fake invoices `processing_fee_paid_by`, null, after `collect_billing_details`, as VeliraPay delivers them while the merchant pays the processing fee.
+
 ## 0.6.13 - 2026-11-29
 
 - Requires `velirapay/velirapay-php` 0.6.18, the first version whose charges, invoices and payment links carry billing details: `$charge->customer->businessName`, `taxId` and `address`, and `$invoice->customerBusinessName`, `customerTaxId`, `customerAddress` and `collectBillingDetails`.

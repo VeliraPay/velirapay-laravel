@@ -231,7 +231,7 @@ final class TestingHelpersTest extends TestCase
         $this->assertNotNull($charge);
         $this->assertSame([
             'code', 'status', 'fiat_amount', 'fiat_currency', 'coupon', 'discount_amount', 'asset', 'asset_amount',
-            'network_surcharge', 'processing_terms', 'switched_from', 'received_amount', 'remaining_amount', 'overpaid',
+            'network_surcharge', 'processing_surcharge', 'processing_fee_paid_by', 'processing_terms', 'switched_from', 'received_amount', 'remaining_amount', 'overpaid',
             'refunded_amount', 'exchange_rate', 'deposit_address', 'transactions', 'customer_email',
             'customer_name', 'customer', 'custom_fields', 'description', 'metadata', 'payment_link', 'invoice',
             'created_at', 'expires_at', 'paid_at', 'accepted_at',
