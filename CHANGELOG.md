@@ -2,8 +2,9 @@
 
 All notable changes to this package are documented here. It follows [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.6.14 - 2026-12-08
 
+- Requires `velirapay/velirapay-php` 0.6.20, the first version that says who pays the processing fee: `$charge->processingFeePaidBy` and `processingSurcharge`, and `processingFeePaidBy` on payment links, invoices and the account's checkout.
 - Fake charges carry `processing_surcharge`, null, and `processing_fee_paid_by`, `merchant`, after `network_surcharge`, and fake invoices `processing_fee_paid_by`, null, after `collect_billing_details`, as VeliraPay delivers them while the merchant pays the processing fee.
 
 ## 0.6.13 - 2026-11-29
