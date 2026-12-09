@@ -224,7 +224,7 @@ foreach (VeliraPay::payoutAddresses()->list() as $address) {
 VeliraPay::payoutAddresses()->update(AddressNetwork::Bitcoin, ['address' => 'bc1q…']);
 ```
 
-Payouts go out on their own, and nothing here can raise, redirect or reverse one. There is one payout address per network family: `evm` serves Ethereum and its tokens, while BNB Chain, Base, Arbitrum One and Polygon each have their own, and their coins are on offer in live mode only. Changing an address needs the sensitive `payout_addresses:write` permission and an owner switching on "Let API keys and AI apps change payout addresses" under Payment settings, which `VeliraPay::account()->retrieve()->apiPayoutAddressChanges` reads. Owners and admins are emailed about every change, and once the account has been paid out, payouts to a new address wait 48 hours.
+Payouts go out on their own, and nothing here can raise, redirect or reverse one. There is one payout address per network family: `evm` serves Ethereum and its tokens, while BNB Chain, Base, Arbitrum One and Polygon each have their own. The coins of BNB Chain, Base, Arbitrum One, Polygon and Zcash are on offer in live mode only, and Zcash is paid out to a transparent address alone: `t1…`, `t3…` or an exchange's `tex1…`, never a shielded or unified one. Changing an address needs the sensitive `payout_addresses:write` permission and an owner switching on "Let API keys and AI apps change payout addresses" under Payment settings, which `VeliraPay::account()->retrieve()->apiPayoutAddressChanges` reads. Owners and admins are emailed about every change, and once the account has been paid out, payouts to a new address wait 48 hours.
 
 `payouts()->summary()` and `payoutAddresses()->list()` return plain arrays, so the meta their answers carry is read from the last response: `VeliraPay::lastResponse()?->meta()['mode']` after either, and `['api_payout_address_changes']` after `payoutAddresses()->list()`.
 
@@ -296,6 +296,8 @@ $payment->checkoutUrl; // where to pay a month of Pro
 Full-access keys can read the overview and payout addresses and start a Pro payment. Reading the activity log, API keys, members and invitations, or changing account or payment settings, payout addresses, webhook endpoints, API keys and members, needs the corresponding sensitive permission explicitly ticked on a restricted key. So does reading the account's business details: for a key without `account:write`, every field of `VeliraPay::account()->retrieve()->business` is `null`. A key can make or change no key that reaches further than itself, only a key that acts for a current owner changes a role or removes a member, and owners are never changed this way. A key acts for whoever made it, or whoever last gave it a sensitive permission.
 
 A new API key is shown once and never kept for a retry. When the answer to `apiKeys()->create()` is lost, the retry throws a `ConflictException` whose `wasReplayed()` is `true`: the key was made, but nobody can read it. Find it with `apiKeys()->list()`, revoke it with `apiKeys()->revoke()`, and create another. Two keys may share a name, so give the key a name no other key has, such as one with a random suffix, or the search may revoke a key you still use.
+
+The answers to `apiKeys()->update()` and `members()->update()` are not kept either, since who may make the change is decided on every request, so a retry after a lost answer throws a `ConflictException` whose `wasReplayed()` is `true` there too. Unlike after `create()`, nothing is lost: the change was made, so read the key or the member again with `list()`, and do not revoke the key or repeat the change. `apiKeys()->revoke()` and `members()->remove()` take such an answer as done and return normally.
 
 ### Overview and activity
 
@@ -395,7 +397,7 @@ VeliraPay::charges()->simulate($charge->id);                         // paid wit
 VeliraPay::charges()->simulate($charge->id, ['amount' => '0.0001']); // less than is due, to try an underpayment
 ```
 
-BNB Chain, Base, Arbitrum One and Polygon have no test mode, so their coins can only be used with a live key. In test mode, invoices and charges are only emailed to members of your account.
+BNB Chain, Base, Arbitrum One, Polygon and Zcash have no test mode, so their coins can only be used with a live key. In test mode, invoices and charges are only emailed to members of your account.
 
 ## Webhooks
 
