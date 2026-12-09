@@ -28,7 +28,7 @@ final class VeliraPayServiceProvider extends ServiceProvider
     /**
      * The version of this package.
      */
-    public const VERSION = '0.6.14';
+    public const VERSION = '0.6.15';
 
     /**
      * Register the VeliraPay client.

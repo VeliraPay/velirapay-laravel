@@ -2,6 +2,11 @@
 
 All notable changes to this package are documented here. It follows [Semantic Versioning](https://semver.org).
 
+## 0.6.15 - 2026-12-09
+
+- Requires `velirapay/velirapay-php` 0.6.21, the first version with Zcash: `Asset::ZEC` and `AddressNetwork::Zcash`. The README names Zcash among the coins on offer in live mode only, with those of BNB Chain, Base, Arbitrum One and Polygon, and says it is paid out to a transparent address alone: `t1…`, `t3…` or an exchange's `tex1…`, never a shielded or unified one.
+- The README says what a replayed conflict from `apiKeys()->update()` and `members()->update()` means: the API keeps no answer to either, so a retry after a lost answer throws a `ConflictException` whose `wasReplayed()` is `true`, but the change was made, so read the key or the member again with `list()` rather than revoking the key or repeating the change.
+
 ## 0.6.14 - 2026-12-08
 
 - Requires `velirapay/velirapay-php` 0.6.20, the first version that says who pays the processing fee: `$charge->processingFeePaidBy` and `processingSurcharge`, and `processingFeePaidBy` on payment links, invoices and the account's checkout.
