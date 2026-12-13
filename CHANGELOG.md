@@ -2,6 +2,13 @@
 
 All notable changes to this package are documented here. It follows [Semantic Versioning](https://semver.org).
 
+## 0.6.16 - 2026-12-13
+
+- Requires `velirapay/velirapay-php` 0.6.23, the first version with `$charge->paymentRequestQueued`: how the payment email of a charge created with `send_email` went, `false` when the charge was created but the queue would not take the email.
+- Fake webhooks carry the times the change they announce would have: a fake `charge.created`, `invoice.created`, `invoice.sent` and `invoice.viewed` date the charge's or invoice's `created_at`, `sent_at` or `viewed_at` at the event's own time, a detected transfer is seen at the event's time, and a fake payout is created after the payment that funded it and sent or confirmed at the event's time.
+- A fake invoice's `hosted_url` and `document_url` follow the `code` it is given, unless they are given too, and a fake charge's `customer` and its `customer_email` and `customer_name` stay the same whichever of them is overridden.
+- The README follows the API: a payment email or an invoice email is asked for, and VeliraPay tries an invoice's again when the queue cannot take it, `sentAt` staying `null` meanwhile; the overview's `volume` is the quoted total of the charges paid in the reporting currency, while `paidCharges` and `conversionRatePercent` cover the charges created in the period in every currency; and a top-up to an underpaid charge counts on time when it is seen before `expires_at` or mined no later than an hour after it.
+
 ## 0.6.15 - 2026-12-09
 
 - Requires `velirapay/velirapay-php` 0.6.21, the first version with Zcash: `Asset::ZEC` and `AddressNetwork::Zcash`. The README names Zcash among the coins on offer in live mode only, with those of BNB Chain, Base, Arbitrum One and Polygon, and says it is paid out to a transparent address alone: `t1…`, `t3…` or an exchange's `tex1…`, never a shielded or unified one.
