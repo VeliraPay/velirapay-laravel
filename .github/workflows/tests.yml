@@ -46,8 +46,10 @@ jobs:
           tools: composer:v2
           coverage: none
 
+      # The test jobs never run Pint, and its releases without the file-write advisory need PHP 8.3.
       - name: Install dependencies
         run: |
+          composer remove laravel/pint --dev --no-update --no-interaction
           composer require "orchestra/testbench:${{ matrix.testbench }}" --dev --no-update --no-interaction
           composer update --prefer-dist --no-interaction --no-progress ${{ matrix.dependencies == 'lowest' && '--prefer-lowest' || '' }}
 
