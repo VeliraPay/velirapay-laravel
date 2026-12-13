@@ -5,6 +5,6 @@ declare(strict_types=1);
 namespace VeliraPay\Laravel\Events;
 
 /**
- * An invoice, or a reminder of it, was emailed to the customer.
+ * The queue accepted an invoice email or reminder.
  */
 final class InvoiceSent extends InvoiceEvent {}

@@ -54,17 +54,33 @@ final class FakeWebhook
         }
 
         if (str_starts_with($type, 'invoice.')) {
-            $data = ['invoice' => array_replace(self::invoice($type, $now), $object)];
+            $code = is_string($object['code'] ?? null) ? $object['code'] : Str::lower(Str::random(12));
+            $data = ['invoice' => array_replace(self::invoice($type, $now, $code), $object)];
         } else {
-            $payout = str_starts_with($type, 'payout.') ? Arr::pull($object, 'payout') : null;
-            $data = ['charge' => $charge = array_replace(self::charge($type, $live, $now), $object)];
+            $isPayout = str_starts_with($type, 'payout.');
+            $payout = $isPayout ? Arr::pull($object, 'payout') : null;
+            $chargeTime = $isPayout || $type === 'charge.refunded' ? $now->copy()->subHour() : $now;
+            $charge = array_replace(self::charge($type, $live, $chargeTime), $object);
+
+            if (is_array($charge['customer'])) {
+                $customer = (array) ($object['customer'] ?? []);
+                foreach (['email', 'name'] as $field) {
+                    if (! array_key_exists($field, $customer)) {
+                        $charge['customer'][$field] = $charge['customer_'.$field];
+                    } elseif (! array_key_exists('customer_'.$field, $object)) {
+                        $charge['customer_'.$field] = $customer[$field];
+                    }
+                }
+            }
+
+            $data = ['charge' => $charge];
             $transactions = is_array($charge['transactions'] ?? null) ? $charge['transactions'] : [];
 
             if (in_array($type, ['charge.payment_detected', 'charge.late_payment'], true) && $transactions !== []) {
                 $data['transaction'] = $transactions[array_key_last($transactions)];
             }
 
-            if (str_starts_with($type, 'payout.')) {
+            if ($isPayout) {
                 $data['payout'] = array_replace(self::payout($type, $charge, $live, $now), is_array($payout) ? $payout : []);
             }
         }
@@ -133,7 +149,11 @@ final class FakeWebhook
             default => $received === null ? null : self::transaction($received, 2, true, $live, $now),
         };
 
-        $createdAt = $now->copy()->subMinutes($status === 'expired' ? 35 : 5);
+        $createdAt = match ($type) {
+            'charge.created' => $now,
+            'charge.expired', 'charge.late_payment' => $now->copy()->subMinutes(35),
+            default => $now->copy()->subMinutes(5),
+        };
 
         return [
             'code' => Str::lower(Str::random(12)),
@@ -243,7 +263,7 @@ final class FakeWebhook
             'required_confirmations' => 2,
             'credited' => $credited,
             'explorer_url' => ($live ? 'https://mempool.space/tx/' : 'https://mempool.space/testnet/tx/').$txid,
-            'seen_at' => $now->copy()->subMinutes(2)->toISOString(),
+            'seen_at' => $credited ? $now->copy()->subMinutes(2)->toISOString() : $now->toISOString(),
         ];
     }
 
@@ -291,9 +311,8 @@ final class FakeWebhook
      *
      * @return array<string, mixed>
      */
-    private static function invoice(string $type, Carbon $now): array
+    private static function invoice(string $type, Carbon $now, string $code): array
     {
-        $code = Str::lower(Str::random(12));
         $status = match ($type) {
             'invoice.paid' => 'paid',
             'invoice.voided' => 'void',
@@ -330,11 +349,19 @@ final class FakeWebhook
             'cancel_url' => null,
             'success_message' => null,
             'charges' => $status === 'paid' ? [['code' => Str::lower(Str::random(12)), 'status' => 'paid', 'asset' => 'BTC', 'paid_at' => $now->toISOString(), 'accepted_at' => null]] : [],
-            'sent_at' => in_array($type, ['invoice.sent', 'invoice.viewed', 'invoice.paid'], true) ? $now->copy()->subHour()->toISOString() : null,
-            'viewed_at' => in_array($type, ['invoice.viewed', 'invoice.paid'], true) ? $now->copy()->subMinutes(10)->toISOString() : null,
+            'sent_at' => match ($type) {
+                'invoice.sent' => $now->toISOString(),
+                'invoice.viewed', 'invoice.paid' => $now->copy()->subHour()->toISOString(),
+                default => null,
+            },
+            'viewed_at' => match ($type) {
+                'invoice.viewed' => $now->toISOString(),
+                'invoice.paid' => $now->copy()->subMinutes(10)->toISOString(),
+                default => null,
+            },
             'paid_at' => $status === 'paid' ? $now->toISOString() : null,
             'voided_at' => $status === 'void' ? $now->toISOString() : null,
-            'created_at' => $now->copy()->subDay()->toISOString(),
+            'created_at' => $type === 'invoice.created' ? $now->toISOString() : $now->copy()->subDay()->toISOString(),
         ];
     }
 }

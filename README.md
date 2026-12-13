@@ -102,7 +102,9 @@ The idempotency key makes the call safe to repeat: sent again with the same key,
 
 `success_url` and `cancel_url` must be `https://` addresses on a public host name, or the charge is refused with a `ValidationException`. Leave them out while you develop on `http://localhost`, or use your tunnel's address; a site Herd or Valet serves over HTTPS, such as `https://shop.test`, works too.
 
-`coupon` takes one of your coupon codes off the price: `$charge->fiatAmount` is then the lower price and `$charge->discountAmount` what the coupon took off. `send_email` emails the customer the payment page, as `VeliraPay::charges()->send($charge->id)` does later.
+`coupon` takes one of your coupon codes off the price: `$charge->fiatAmount` is then the lower price and `$charge->discountAmount` what the coupon took off. To email the payment page, set `send_email` to `true` or call `VeliraPay::charges()->send($charge->id)` later. In test mode the address must belong to an account member.
+
+If `paymentRequestQueued` is `false`, the charge was created but the queue rejected the payment email. Share the checkout URL or retry `send()` with the same charge ID. Queue acceptance does not confirm inbox delivery.
 
 `$charge->processingTerms` is the processing fee fixed when the charge was quoted, such as `percent` `"1.75"`, with `maxForwardingPercent`, the most forwarding your payout may cost as a share of it, such as `10`. It is `null` for charges quoted before VeliraPay fixed them.
 
@@ -137,7 +139,7 @@ VeliraPay::charges()->recordRefund($charge->id, [
 VeliraPay::charges()->cancel($charge->id); // only while it is pending and no transfer to it has been seen
 ```
 
-A charge whose confirmed payment fell short of your tolerance is underpaid, and money that reaches a charge after it expired or was canceled, or tops up an underpaid charge after its rate lock ended, is a late payment. Both wait for you to accept them, in the dashboard or with `accept()`, which settles the charge for what arrived and sends `ChargePaid` with `acceptedAt` set. It throws a `ConflictException` while a payment to an underpaid charge is still confirming, and when what arrived does not cover the processing fee and leave a payout. A late payment on top of a charge already paid is counted automatically.
+A charge whose confirmed payment fell short of your tolerance is underpaid. A top-up counts on time if seen before `expires_at` or mined no later than one hour after it. Later top-ups and payments to expired or canceled charges are late. You can accept a short or late payment in the dashboard or with `accept()`, which settles the charge for what arrived and sends `ChargePaid` with `acceptedAt` set. It throws a `ConflictException` while a payment to an underpaid charge is still confirming, and when what arrived does not cover the processing fee and leave a payout. A late payment on top of a charge already paid is counted automatically.
 
 TRX and USDT on Tron are paid into the same kind of address, and customers sometimes send the one they were not asked for. A charge that expired or was canceled with nothing of its own coin while the other arrived is quoted again in what arrived, once at most: the same charge, with the same id and `fiatAmount`, now has the new coin's `asset`, `assetAmount`, `exchangeRate` and `networkSurcharge`, and `$charge->switchedFrom` keeps the first quote, its `asset`, `assetAmount`, `exchangeRate` and `switchedAt`. It is `null` for every other charge. The transfer waits as a late payment, and once you accept it, `ChargePaid` and the payout follow in the new coin.
 
@@ -159,7 +161,6 @@ $invoice = VeliraPay::invoices()->create([
     'due_at' => now()->addDays(14),
     'success_url' => 'https://example.com/orders/1042', // offered once they have paid
     'cancel_url' => 'https://example.com/checkout', // offered while it is open
-    'send_email' => true,
 ]);
 
 $invoice->hostedUrl; // where the customer pays, in the coin of their choice
@@ -197,6 +198,10 @@ VeliraPay::coupons()->create([
 ```
 
 Customers type a coupon's code on a payment link's checkout, `?coupon=SPRING10` on the link's address fills it in, and `charges()->create()` takes it as `coupon`; invoices take none. An invoice's `due_at` is sent as the day it falls on, and an invoice's, coupon's or payment link's `expires_at` as the same moment in UTC, whatever your application's time zone. An invoice names its customer by `customer_name`, `customer_email` or both, or `create()` throws a `ValidationException` on `customer_name`; a name alone, such as the buyer's username, is enough, but one without `customer_email` cannot be sent or reminded. After its `expires_at` no new payment can start on its page; one the customer already started can still be finished, and an invoice still unpaid once nothing is under way is voided, which sends `InvoiceVoided`. `success_message` is what the customer is told once they have paid, on the payment page and in their receipt. An invoice can be emailed once every 10 minutes, and an account sends at most 100 emails to customers an hour, or 10 until one of its owner's accounts has been paid in live mode; past either, a `RateLimitException` says how long to wait.
+
+To email the invoice, set `send_email` to `true` when creating it or call `VeliraPay::invoices()->send($invoice->id)` later. In test mode, replace `grace@example.com` with an account member's email before requesting delivery. Other recipients cause a `ValidationException` on `customer_email`.
+
+VeliraPay sets `$invoice->sentAt` and raises `InvoiceSent` when the queue accepts the first email. A reminder raises the event again and leaves `sentAt` unchanged. If the queue is unavailable, the request can succeed with `sentAt` still `null`. VeliraPay retries automatically. Check the email status in the dashboard. While a retry is pending, `send()` throws a `RateLimitException` with `retryAfter()`.
 
 ### Payouts and payout addresses
 
@@ -301,11 +306,15 @@ The answers to `apiKeys()->update()` and `members()->update()` are not kept eith
 
 ### Overview and activity
 
-```php
-$overview = VeliraPay::overview()->retrieve(); // the dashboard's last 30 days
+`volume`, `volumeChangePercent` and daily `volume` use the quoted prices of charges paid in the reporting currency, grouped by payment date. Dashboard volume uses actual receipts, so a short or excess payment can make the totals differ.
 
-$overview->volume;                      // in $overview->currency
-$overview->conversionRatePercent;       // the share of paid, expired and canceled charges that were paid
+`paidCharges` and `conversionRatePercent` cover charges **created** during the period across all currencies. Conversion is the percentage paid among paid, expired and canceled charges, or `null` if there are none. Each day's `paidCharges` counts payments that day in the reporting currency.
+
+```php
+$overview = VeliraPay::overview()->retrieve(); // last 30 days
+
+$overview->volume;                      // quoted total in $overview->currency
+$overview->conversionRatePercent;
 $overview->funnel->abandoned;           // attempts to pay that ended before anything arrived
 $overview->attention->underpaidCharges; // what needs a person now
 $overview->daily;                       // every day of the period, oldest first
@@ -442,19 +451,19 @@ Each webhook is dispatched as an event carrying the charge or invoice:
 | `charge.payment_detected` | `ChargePaymentDetected` | A transfer was seen on-chain and is gathering confirmations. |
 | `charge.paid` | `ChargePaid` | The charge is paid: fulfil the order. When its `acceptedAt` is set, you accepted a short or late payment as paid, perhaps only to refund it, so hold the order for a person to decide. |
 | `charge.underpaid` | `ChargeUnderpaid` | A confirmed payment fell short of your tolerance. |
-| `charge.late_payment` | `ChargeLatePayment` | Funds arrived after the charge expired or was canceled, after an underpaid charge's rate lock ended, or on top of a charge already paid. |
+| `charge.late_payment` | `ChargeLatePayment` | Funds arrived on an expired, canceled or paid charge, or a late top-up confirmed on an underpaid charge. A top-up seen before expiry or mined within an hour of expiry still counts on time. |
 | `charge.refunded` | `ChargeRefunded` | You recorded that funds were sent back to the customer. |
 | `charge.expired` | `ChargeExpired` | The rate lock ran out before the customer paid. |
 | `charge.canceled` | `ChargeCanceled` | The charge was canceled from the dashboard or the API, or replaced when the customer switched coin or its invoice was voided. |
 | `invoice.created` | `InvoiceCreated` | An invoice was issued. |
-| `invoice.sent` | `InvoiceSent` | The invoice, or a reminder of it, was emailed to the customer. |
+| `invoice.sent` | `InvoiceSent` | The queue accepted the invoice email or a reminder. |
 | `invoice.viewed` | `InvoiceViewed` | The customer opened the invoice for the first time. |
 | `invoice.paid` | `InvoicePaid` | One of the invoice's charges was paid, which settles it: fulfil the order. When that charge's `accepted_at` is set, you accepted a short or late payment as paid, perhaps only to refund it, so hold the order for a person to decide. |
 | `invoice.voided` | `InvoiceVoided` | The invoice was withdrawn and can no longer be paid. |
 | `payout.sent` | `PayoutSent` | Your share of a paid charge was broadcast and is waiting for the chain to confirm it. |
 | `payout.confirmed` | `PayoutConfirmed` | The chain confirmed the payout, so the money has reached your address. |
 
-The classes live in `VeliraPay\Laravel\Events`. Charge events have `$event->charge`, invoice events `$event->invoice`, payout events `$event->charge` and `$event->payout`, and all of them `$event->webhook`, the delivery itself. Book the money on `PayoutConfirmed`: a broadcast payout can still be dropped or fail and go out again, so `PayoutSent` can arrive more than once for a charge. `ChargePaymentDetected` and `ChargeLatePayment` also have `$event->transaction`, the transfer that was seen: its `txid`, `amount`, `confirmations`, `requiredConfirmations` and `explorerUrl`. Both are sent when the transfer is first seen, usually before it has any confirmations, except a top-up to an underpaid charge after its rate lock ended, which is announced as a late payment once it has confirmed. On `ChargePaymentDetected`, tell the customer their payment is on its way, but wait for `ChargePaid` to fulfil. A late payment to an expired, canceled or underpaid charge waits for you to accept it, which sends `ChargePaid` with `acceptedAt` set; one on top of a paid charge is counted automatically. `WebhookReceived` is also dispatched for every delivery, including types added to VeliraPay after this package was released.
+The classes live in `VeliraPay\Laravel\Events`. Charge events have `$event->charge`, invoice events `$event->invoice`, payout events `$event->charge` and `$event->payout`, and all of them `$event->webhook`, the delivery itself. Book the money on `PayoutConfirmed`: a broadcast payout can still be dropped or fail and go out again, so `PayoutSent` can arrive more than once for a charge. `ChargePaymentDetected` and `ChargeLatePayment` also have `$event->transaction`, the transfer that was seen: its `txid`, `amount`, `confirmations`, `requiredConfirmations` and `explorerUrl`. Both are sent when the transfer is first seen, usually before it has any confirmations, except a late top-up to an underpaid charge, which is announced once it has confirmed. On `ChargePaymentDetected`, tell the customer their payment is on its way, but wait for `ChargePaid` to fulfil. A late payment to an expired, canceled or underpaid charge waits for you to accept it, which sends `ChargePaid` with `acceptedAt` set; one on top of a paid charge is counted automatically. `WebhookReceived` is also dispatched for every delivery, including types added to VeliraPay after this package was released.
 
 A listener in `app/Listeners` is picked up by Laravel automatically:
 

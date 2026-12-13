@@ -137,6 +137,43 @@ final class TestingHelpersTest extends TestCase
         $this->assertArrayNotHasKey('payout', $webhook->charge->toArray());
     }
 
+    public function test_a_fake_payout_follows_the_payment_that_funded_it(): void
+    {
+        foreach (['payout.sent', 'payout.confirmed'] as $type) {
+            $event = FakeWebhook::event($type);
+            $this->assertNotNull($event->charge?->paidAt);
+            $this->assertNotNull($event->payout?->createdAt);
+            $this->assertLessThanOrEqual($event->payout->createdAt, $event->charge->paidAt);
+            $this->assertLessThanOrEqual($event->payout->sentAt, $event->payout->createdAt);
+            $this->assertEquals($event->createdAt, $event->payout->confirmedAt ?? $event->payout->sentAt);
+        }
+    }
+
+    public function test_fake_event_timestamps_match_the_change_being_announced(): void
+    {
+        $charge = FakeWebhook::event('charge.created');
+        $detected = FakeWebhook::event('charge.payment_detected');
+        $created = FakeWebhook::event('invoice.created');
+        $sent = FakeWebhook::event('invoice.sent');
+        $viewed = FakeWebhook::event('invoice.viewed');
+
+        $this->assertEquals($charge->createdAt, $charge->charge?->createdAt);
+        $this->assertEquals($detected->createdAt, $detected->transaction?->seenAt);
+        $this->assertEquals($created->createdAt, $created->invoice?->createdAt);
+        $this->assertEquals($sent->createdAt, $sent->invoice?->sentAt);
+        $this->assertEquals($viewed->createdAt, $viewed->invoice?->viewedAt);
+    }
+
+    public function test_fake_invoice_links_use_the_supplied_code_and_respect_explicit_urls(): void
+    {
+        $invoice = FakeWebhook::event('invoice.sent', ['code' => 'demo12345678'])->invoice;
+        $custom = FakeWebhook::event('invoice.sent', ['code' => 'demo12345678', 'hosted_url' => 'https://example.com/invoice'])->invoice;
+
+        $this->assertSame('https://velirapay.com/i/demo12345678', $invoice?->hostedUrl);
+        $this->assertSame('https://velirapay.com/i/demo12345678/document', $invoice->documentUrl);
+        $this->assertSame('https://example.com/invoice', $custom?->hostedUrl);
+    }
+
     public function test_a_fake_payout_has_the_fields_of_a_real_one_and_the_fee_of_its_charge(): void
     {
         $webhook = FakeWebhook::event('payout.sent');
@@ -289,6 +326,18 @@ final class TestingHelpersTest extends TestCase
         $this->assertSame('T1', $hidden?->ipCountry);
         $this->assertSame(24940, $hidden->ipAsn);
         $this->assertSame('Hetzner Online GmbH', $hidden->ipNetwork);
+    }
+
+    public function test_fake_customer_overrides_match_the_charges_contact_fields(): void
+    {
+        $charge = FakeWebhook::event('charge.paid', ['customer_email' => null, 'customer_name' => 'Grace'])->charge;
+        $payout = FakeWebhook::event('payout.sent', ['customer' => ['email' => 'grace@example.com', 'name' => 'Grace']])->charge;
+
+        $this->assertNotNull($charge);
+        $this->assertNull($charge->customer->email);
+        $this->assertSame('Grace', $charge->customer->name);
+        $this->assertSame('grace@example.com', $payout?->customerEmail);
+        $this->assertSame('Grace', $payout->customerName);
     }
 
     public function test_a_fake_test_delivery_is_the_dashboard_sample(): void
