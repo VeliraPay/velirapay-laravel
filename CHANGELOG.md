@@ -2,6 +2,14 @@
 
 All notable changes to this package are documented here. It follows [Semantic Versioning](https://semver.org).
 
+## 0.6.17 - 2026-12-21
+
+- Requires `velirapay/velirapay-php` 0.6.24, whose `RateLimitException`, `ServerException` and `UnexpectedResponseException` carry the request's `idempotencyKey`, so a write whose outcome is unknown can be repeated safely.
+- Requires `brick/math`, which fake webhooks now do their arithmetic with. Every Laravel application has it already through `laravel/framework`.
+- Fake webhooks work their amounts out from what they are given, as VeliraPay does: a fake charge's received, remaining, overpaid and refunded amounts follow its `asset_amount`, `received_amount`, `status`, network surcharge and the processing fee its customer paid, its `exchange_rate` is its `fiat_amount` over its `asset_amount` unless given, and a charge in another coin has that coin's confirmations, explorer links and address and transaction formats. A fake Dogecoin charge is for 1 DOGE unless given an amount, which its 0.01 DOGE minimum fee leaves something of.
+- A fake payout takes its gross, fee, net and sent amounts from its charge, the processing fee rounded up as VeliraPay rounds it, with the network fee taken out of the merchant's share, as every payout does but those of USDT on Tron and USDT and USDC on Solana, whose network fee is 0.
+- The API key, base URL and webhook path are read without spaces around them, and a `max_retries` or `max_retry_after` that is not a whole number, or a timeout that is not finite, falls back to its default.
+
 ## 0.6.16 - 2026-12-13
 
 - Requires `velirapay/velirapay-php` 0.6.23, the first version with `$charge->paymentRequestQueued`: how the payment email of a charge created with `send_email` went, `false` when the charge was created but the queue would not take the email.
