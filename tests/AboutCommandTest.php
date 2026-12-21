@@ -11,7 +11,10 @@ final class AboutCommandTest extends TestCase
 {
     public function test_the_about_command_shows_the_configuration(): void
     {
-        config(['velirapay.base_url' => 'https://api.velirapay.test']);
+        config([
+            'velirapay.api_key' => " vp_test_secret\n",
+            'velirapay.base_url' => 'https://api.velirapay.test',
+        ]);
 
         $this->assertSame(0, Artisan::call('about', ['--only' => 'velirapay']));
 

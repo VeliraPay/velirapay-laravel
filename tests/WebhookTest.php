@@ -307,7 +307,7 @@ final class WebhookTest extends TestCase
      */
     protected function useCustomPath($app): void
     {
-        $app['config']->set('velirapay.webhook.path', '/hooks/crypto/');
+        $app['config']->set('velirapay.webhook.path', " /hooks/crypto/\n");
     }
 
     /**

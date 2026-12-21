@@ -40,26 +40,25 @@ final class VeliraPayServiceProvider extends ServiceProvider
 
         $this->app->scoped(VeliraPayClient::class, static function (Application $app): VeliraPayClient {
             $config = $app->make(Repository::class);
-            $apiKey = $config->get('velirapay.api_key');
+            $apiKey = self::apiKey($config);
 
-            if (! is_string($apiKey) || trim($apiKey) === '') {
+            if ($apiKey === '') {
                 throw new InvalidArgumentException('Set VELIRAPAY_API_KEY in your .env file to a key from the VeliraPay dashboard, under Developers > API keys.');
             }
 
             $timeout = $config->get('velirapay.timeout');
-            $maxRetries = $config->get('velirapay.max_retries');
-            $maxRetryAfter = $config->get('velirapay.max_retry_after');
+            $timeout = is_numeric($timeout) ? (float) $timeout : 0.0;
             $factory = new HttpFactory;
 
             return new VeliraPayClient(
                 apiKey: $apiKey,
-                httpClient: new LaravelHttpClient($app->make(Factory::class), is_numeric($timeout) && $timeout > 0 ? (float) $timeout : 30.0),
+                httpClient: new LaravelHttpClient($app->make(Factory::class), is_finite($timeout) && $timeout > 0 ? $timeout : 30.0),
                 requestFactory: $factory,
                 streamFactory: $factory,
                 baseUrl: self::baseUrl($config),
-                maxRetries: is_numeric($maxRetries) && $maxRetries >= 0 ? (int) $maxRetries : 2,
+                maxRetries: self::retrySetting($config->get('velirapay.max_retries'), 2),
                 appInfo: 'VeliraPay-Laravel/'.self::VERSION.' Laravel/'.$app->version(),
-                maxRetryAfter: is_numeric($maxRetryAfter) && $maxRetryAfter >= 0 ? (int) $maxRetryAfter : 10,
+                maxRetryAfter: self::retrySetting($config->get('velirapay.max_retry_after'), 10),
             );
         });
 
@@ -89,13 +88,26 @@ final class VeliraPayServiceProvider extends ServiceProvider
     }
 
     /**
+     * Read a non-negative whole number without turning a fraction or overflow into zero.
+     */
+    private static function retrySetting(mixed $value, int $default): int
+    {
+        if (! is_numeric($value) || $value < 0 || $value >= PHP_INT_MAX) {
+            return $default;
+        }
+
+        return (float) $value === floor((float) $value) ? (int) $value : $default;
+    }
+
+    /**
      * Get the path the webhook route listens on, or null when it is turned off.
      */
     private function webhookPath(): ?string
     {
         $path = $this->app->make(Repository::class)->get('velirapay.webhook.path');
+        $path = is_string($path) ? trim($path, " /\t\n\r\0\x0B") : '';
 
-        return is_string($path) && trim($path, '/') !== '' ? trim($path, '/') : null;
+        return $path === '' ? null : $path;
     }
 
     /**
@@ -117,13 +129,24 @@ final class VeliraPayServiceProvider extends ServiceProvider
     }
 
     /**
+     * Read the same trimmed key for the client and the about command.
+     */
+    private static function apiKey(Repository $config): string
+    {
+        $apiKey = $config->get('velirapay.api_key');
+
+        return is_string($apiKey) ? trim($apiKey) : '';
+    }
+
+    /**
      * Get the address of the API the client sends requests to.
      */
     private static function baseUrl(Repository $config): string
     {
         $baseUrl = $config->get('velirapay.base_url');
+        $baseUrl = is_string($baseUrl) ? trim($baseUrl) : '';
 
-        return is_string($baseUrl) && $baseUrl !== '' ? $baseUrl : VeliraPayClient::DEFAULT_BASE_URL;
+        return $baseUrl !== '' ? $baseUrl : VeliraPayClient::DEFAULT_BASE_URL;
     }
 
     /**
@@ -134,13 +157,13 @@ final class VeliraPayServiceProvider extends ServiceProvider
     private function about(): array
     {
         $config = $this->app->make(Repository::class);
-        $apiKey = $config->get('velirapay.api_key');
+        $apiKey = self::apiKey($config);
         $path = $this->webhookPath();
 
         return [
             'Version' => self::VERSION,
             'API key' => match (true) {
-                ! is_string($apiKey) || trim($apiKey) === '' => '<fg=yellow;options=bold>NOT SET</>',
+                $apiKey === '' => '<fg=yellow;options=bold>NOT SET</>',
                 str_starts_with($apiKey, 'vp_live_') => 'Live',
                 str_starts_with($apiKey, 'vp_test_') => 'Test',
                 default => '<fg=red;options=bold>UNRECOGNISED</>',

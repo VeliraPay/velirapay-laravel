@@ -31,7 +31,7 @@ trait SendsVeliraPayWebhooks
     {
         $config = app(Repository::class);
         $path = $config->get('velirapay.webhook.path');
-        $path = is_string($path) ? trim($path, '/') : '';
+        $path = is_string($path) ? trim($path, " /\t\n\r\0\x0B") : '';
 
         if ($uri === null && $path === '') {
             throw new LogicException('The VeliraPay webhook route is turned off: pass the URI of your own route to postVeliraPayWebhook().');

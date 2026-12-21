@@ -42,6 +42,17 @@ final class ClientTest extends TestCase
             && str_contains($request->toPsrRequest()->getHeaderLine('User-Agent'), 'VeliraPay-Laravel/'.VeliraPayServiceProvider::VERSION));
     }
 
+    public function test_the_api_url_ignores_surrounding_whitespace(): void
+    {
+        config(['velirapay.base_url' => " https://api.velirapay.test/\n"]);
+        Http::preventStrayRequests();
+        Http::fake(['*' => Http::response(['data' => ['id' => 'acme', 'name' => 'Acme']])]);
+
+        VeliraPay::account()->retrieve();
+
+        Http::assertSent(fn (Request $request): bool => $request->url() === 'https://api.velirapay.test/v1/account');
+    }
+
     public function test_the_facade_reaches_the_coins_on_offer_payouts_and_webhook_endpoints(): void
     {
         $client = app(VeliraPayClient::class);
@@ -158,6 +169,7 @@ final class ClientTest extends TestCase
         yield 'zero' => [0];
         yield 'negative' => [-5];
         yield 'not a number' => ['thirty'];
+        yield 'non-finite' => ['1e309'];
     }
 
     #[DataProvider('unusableTimeouts')]
@@ -181,6 +193,8 @@ final class ClientTest extends TestCase
     {
         yield 'negative' => [-1];
         yield 'not a number' => ['two'];
+        yield 'fractional' => ['0.5'];
+        yield 'non-finite' => ['1e309'];
     }
 
     #[DataProvider('unusableRetryCounts')]
@@ -221,6 +235,7 @@ final class ClientTest extends TestCase
         yield 'blank' => [''];
         yield 'negative' => [-1];
         yield 'not a number' => ['ten'];
+        yield 'fractional' => ['0.5'];
     }
 
     #[DataProvider('unusableRetryAfters')]
