@@ -46,7 +46,7 @@ final class VerifyWebhookSignature
             throw new InvalidArgumentException('Set VELIRAPAY_WEBHOOK_SECRET in your .env file to the signing secret of your endpoint, under Developers > Webhooks in the VeliraPay dashboard.');
         }
 
-        $tolerance = $this->config->get('velirapay.webhook.tolerance');
+        $tolerance = self::tolerance($this->config->get('velirapay.webhook.tolerance'));
         $signedFor = [];
         $failure = null;
 
@@ -57,7 +57,7 @@ final class VerifyWebhookSignature
                         $request->getContent(),
                         $request->headers->get(Webhook::SIGNATURE_HEADER),
                         $secret,
-                        is_numeric($tolerance) ? (int) $tolerance : Webhook::DEFAULT_TOLERANCE,
+                        $tolerance,
                     );
 
                     $signedFor[] = $mode;
@@ -133,5 +133,13 @@ final class VerifyWebhookSignature
         $mode = is_array($delivery) ? ($delivery['mode'] ?? null) : null;
 
         return is_string($mode) ? $mode : null;
+    }
+
+    /**
+     * Read how many seconds old a signature may be, a value that is not a whole number keeping the default, since cut to a whole one a fraction would read as the 0 that turns the check off.
+     */
+    private static function tolerance(mixed $value): int
+    {
+        return is_numeric($value) && abs((float) $value) < PHP_INT_MAX && (float) $value === floor((float) $value) ? (int) $value : Webhook::DEFAULT_TOLERANCE;
     }
 }

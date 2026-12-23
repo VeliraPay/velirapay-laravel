@@ -197,6 +197,20 @@ final class WebhookTest extends TestCase
         $this->deliver($body, Webhook::signatureHeader($body, self::WEBHOOK_SECRET, time() - 600))->assertForbidden();
     }
 
+    /**
+     * Only an explicit 0 turns the age check off, which a fraction cut to a whole number would read as.
+     */
+    public function test_a_signature_age_limit_that_is_not_a_whole_number_keeps_the_default(): void
+    {
+        $body = json_encode(FakeWebhook::payload('charge.paid'), JSON_THROW_ON_ERROR);
+
+        foreach (['0.5' => false, '1e30' => false, '900.0' => true, '0' => true] as $tolerance => $accepted) {
+            config(['velirapay.webhook.tolerance' => (string) $tolerance]);
+
+            $this->deliver($body, Webhook::signatureHeader($body, self::WEBHOOK_SECRET, time() - 600))->assertStatus($accepted ? 200 : 403);
+        }
+    }
+
     public function test_a_dashboard_test_delivery_only_fires_webhook_received(): void
     {
         Event::fake();

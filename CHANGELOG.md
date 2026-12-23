@@ -2,6 +2,12 @@
 
 All notable changes to this package are documented here. It follows [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- A `VELIRAPAY_WEBHOOK_TOLERANCE` that is not a whole number, such as `0.5`, keeps the default of 300 seconds. Cut to a whole number it read as `0`, which turns the age check off.
+- The README's listener holds an order for review when a charge that names it was paid but is not the one saved on it, or not for its price, such as an earlier charge the customer left for another coin. It returned without a word before: if you copied it, copy this part again.
+- The README says how to verify an endpoint you add through the API: the first challenge is refused, since it is signed with a secret your application does not have yet, so store the secret and call `verify()`. It also says that `iterator()` passes over objects when others leave the list it walks meanwhile.
+
 ## 0.6.17 - 2026-12-21
 
 - Requires `velirapay/velirapay-php` 0.6.24, whose `RateLimitException`, `ServerException` and `UnexpectedResponseException` carry the request's `idempotencyKey`, so a write whose outcome is unknown can be repeated safely.

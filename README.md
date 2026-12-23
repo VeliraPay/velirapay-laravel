@@ -249,9 +249,12 @@ $endpoint = VeliraPay::webhookEndpoints()->create([
 ]);
 
 $endpoint->secret; // "whsec_…": only this answer carries it, so store it now
+
+// Once the secret is in VELIRAPAY_WEBHOOK_SECRET and the config is loaded again:
+VeliraPay::webhookEndpoints()->verify($endpoint->id);
 ```
 
-Adding or changing endpoints needs the sensitive `webhook_endpoints:write` permission. A new endpoint is sent its verification challenge at once, which the package's route answers. Adding an endpoint, giving one a new `url`, `verify()`, `test()` and `retryDelivery()` each send the endpoint a request, so together they are limited to 10 a minute per key.
+Adding or changing endpoints needs the sensitive `webhook_endpoints:write` permission. A new endpoint is sent its verification challenge at once, signed with the secret this answer carries, so the package's route, which cannot know it yet, refuses that first one and `$endpoint->verificationError` says so. Put the secret in `VELIRAPAY_WEBHOOK_SECRET`, reload the config, restarting queue workers and Octane, and call `verify()`, which sends another; the endpoint receives nothing until it has answered one. Adding an endpoint, giving one a new `url`, `verify()`, `test()` and `retryDelivery()` each send the endpoint a request, so together they are limited to 10 a minute per key.
 
 The signing secret is shown once, in the answer that adds the endpoint or rotates its secret, and never kept for a retry. When that answer is lost, the library sends the request again under the same idempotency key, and the API answers with a `ConflictException` whose `wasReplayed()` is `true`: the endpoint was added, or its secret rotated, but the secret is gone. Find a new endpoint with `webhookEndpoints()->list()` and rotate its secret to get one you can read. After a lost rotation, rotate again and put the new secret in `VELIRAPAY_WEBHOOK_SECRET` straight away, since the one it holds stops signing:
 
@@ -342,7 +345,7 @@ $page->nextPage(); // null on the last page
 $paid = LazyCollection::make(fn () => VeliraPay::charges()->iterator(['status' => ChargeStatus::Paid]));
 ```
 
-A paged `list()` returns one page, newest first (members oldest first), of up to 100 objects, 25 unless you pass `per_page`. `iterator()` walks every page, fetching each one as it is reached, which `LazyCollection::make()` turns into a lazy collection. A page keeps its answer's meta as `$page->meta`, and `$page->mode` is the key's mode for the coins on offer and the activity log. `assets()->list()` is a single page holding every coin, and the payout summary and payout addresses are plain arrays.
+A paged `list()` returns one page, newest first (members oldest first), of up to 100 objects, 25 unless you pass `per_page`. `iterator()` walks every page, fetching each one as it is reached, which `LazyCollection::make()` turns into a lazy collection. When objects leave the list meanwhile, as when you archive the active payment links it gives you, those after them move onto a page already read and are passed over, so collect the list before changing what it filters by. A page keeps its answer's meta as `$page->meta`, and `$page->mode` is the key's mode for the coins on offer and the activity log. `assets()->list()` is a single page holding every coin, and the payout summary and payout addresses are plain arrays.
 
 ### Constants
 
@@ -494,16 +497,16 @@ class FulfilOrder implements ShouldQueue
         // Read as it is now: a delivery can be a retry, stored before the charge changed or before VeliraPay sent a field.
         $charge = VeliraPay::charges()->retrieve($event->charge->id);
 
-        // The charge has to be the one made for the order, paid, for the order's price in its currency.
-        if ($order->velirapay_charge_id !== $charge->id
-            || ! $charge->isPaid()
-            || $charge->fiatCurrency !== $order->currency
-            || bccomp(bcadd($charge->fiatAmount, $charge->discountAmount ?? '0', 2), $order->total, 2) !== 0) {
+        if (! $charge->isPaid()) {
             return;
         }
 
-        // You accepted a short or late payment as paid, perhaps only to refund it: hold the order for a person to decide.
-        if ($charge->acceptedAt !== null) {
+        // Only the charge made for the order, for its price in its currency, fulfils it. The customer paid all the same, perhaps an earlier
+        // charge they left for another coin, or you accepted a short or late payment, perhaps only to refund it: hold the order for a person to decide.
+        if ($order->velirapay_charge_id !== $charge->id
+            || $charge->fiatCurrency !== $order->currency
+            || bccomp(bcadd($charge->fiatAmount, $charge->discountAmount ?? '0', 2), $order->total, 2) !== 0
+            || $charge->acceptedAt !== null) {
             $order->holdForReview($charge->id);
 
             return;
@@ -514,7 +517,7 @@ class FulfilOrder implements ShouldQueue
 }
 ```
 
-Save the charge's id on the order when you create the charge (`velirapay_charge_id` above), so a charge someone else made with your order's number in its metadata fulfils nothing. The listener reads the charge again because a delivery carries the charge as it was when the delivery was first made: a retry of one made before 2026-11-24 has no `acceptedAt` at all.
+Save the charge's id on the order when you create the charge (`velirapay_charge_id` above), so a charge someone else made with your order's number in its metadata fulfils nothing, and one the customer paid after starting again in another coin holds the order rather than going unnoticed. The listener reads the charge again because a delivery carries the charge as it was when the delivery was first made: a retry of one made before 2026-11-24 has no `acceptedAt` at all.
 
 Some things to know:
 
