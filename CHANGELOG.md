@@ -2,6 +2,11 @@
 
 All notable changes to this package are documented here. It follows [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- The README says that rotating a webhook secret again after a lost answer is safe: the secret your receiver holds keeps signing until its own day is over, counted from the lost rotation. It said it stopped at once.
+- The README says that taking an admin's role away, or removing an admin, gives the account's webhook endpoints a new signing secret, in live and test mode, the old one signing for a day: replace the one in `VELIRAPAY_WEBHOOK_SECRET` within that day.
+
 ## 0.6.18 - 2026-12-23
 
 - A `VELIRAPAY_WEBHOOK_TOLERANCE` that is not a whole number, such as `0.5`, keeps the default of 300 seconds. Cut to a whole number it read as `0`, which turns the age check off.

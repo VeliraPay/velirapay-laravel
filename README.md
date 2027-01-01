@@ -256,7 +256,7 @@ VeliraPay::webhookEndpoints()->verify($endpoint->id);
 
 Adding or changing endpoints needs the sensitive `webhook_endpoints:write` permission. A new endpoint is sent its verification challenge at once, signed with the secret this answer carries, so the package's route, which cannot know it yet, refuses that first one and `$endpoint->verificationError` says so. Put the secret in `VELIRAPAY_WEBHOOK_SECRET`, reload the config, restarting queue workers and Octane, and call `verify()`, which sends another; the endpoint receives nothing until it has answered one. Adding an endpoint, giving one a new `url`, `verify()`, `test()` and `retryDelivery()` each send the endpoint a request, so together they are limited to 10 a minute per key.
 
-The signing secret is shown once, in the answer that adds the endpoint or rotates its secret, and never kept for a retry. When that answer is lost, the library sends the request again under the same idempotency key, and the API answers with a `ConflictException` whose `wasReplayed()` is `true`: the endpoint was added, or its secret rotated, but the secret is gone. Find a new endpoint with `webhookEndpoints()->list()` and rotate its secret to get one you can read. After a lost rotation, rotate again and put the new secret in `VELIRAPAY_WEBHOOK_SECRET` straight away, since the one it holds stops signing:
+The signing secret is shown once, in the answer that adds the endpoint or rotates its secret, and never kept for a retry. When that answer is lost, the library sends the request again under the same idempotency key, and the API answers with a `ConflictException` whose `wasReplayed()` is `true`: the endpoint was added, or its secret rotated, but the secret is gone. Find a new endpoint with `webhookEndpoints()->list()` and rotate its secret to get one you can read. After a lost rotation, rotate again: the secret `VELIRAPAY_WEBHOOK_SECRET` holds keeps signing until its own day is over, counted from the lost rotation, so put the new one there within that time:
 
 ```php
 use VeliraPay\Exceptions\ConflictException;
@@ -302,6 +302,8 @@ $payment->checkoutUrl; // where to pay a month of Pro
 ```
 
 Full-access keys can read the overview and payout addresses and start a Pro payment. Reading the activity log, API keys, members and invitations, or changing account or payment settings, payout addresses, webhook endpoints, API keys and members, needs the corresponding sensitive permission explicitly ticked on a restricted key. So does reading the account's business details: for a key without `account:write`, every field of `VeliraPay::account()->retrieve()->business` is `null`. A key can make or change no key that reaches further than itself, only a key that acts for a current owner changes a role or removes a member, and owners are never changed this way. A key acts for whoever made it, or whoever last gave it a sensitive permission.
+
+Taking an admin's role away gives every webhook endpoint of the account, in live and test mode, a new signing secret, and removing an admin does so for every endpoint they did not set up. The old secrets keep signing for a day, and the owners and admins are emailed which endpoints got a new one, which the answer does not say: put the new secret of the endpoint your application receives on in `VELIRAPAY_WEBHOOK_SECRET`, from the dashboard, within that day.
 
 A new API key is shown once and never kept for a retry. When the answer to `apiKeys()->create()` is lost, the retry throws a `ConflictException` whose `wasReplayed()` is `true`: the key was made, but nobody can read it. Find it with `apiKeys()->list()`, revoke it with `apiKeys()->revoke()`, and create another. Two keys may share a name, so give the key a name no other key has, such as one with a random suffix, or the search may revoke a key you still use.
 
@@ -442,7 +444,7 @@ A delivery is then believed only about the mode whose secret signed it: one that
 
 The application then hears about test payments as well, so compare `$event->webhook->isLiveMode()` with your key's mode in your listeners, as below: a test delivery must never fulfil a live order.
 
-Rotating the secret in the dashboard signs deliveries and their retries with the new secret from then on. For a day they also carry a signature made with the old one, so they keep passing the check while `VELIRAPAY_WEBHOOK_SECRET` still holds it. Replace the old secret there within that day, keeping any other secrets listed; `VELIRAPAY_WEBHOOK_LIVE_SECRET` and `VELIRAPAY_WEBHOOK_TEST_SECRET` take several the same way.
+Rotating the secret in the dashboard signs deliveries and their retries with the new secret from then on. For a day they also carry a signature made with the old one, so they keep passing the check while `VELIRAPAY_WEBHOOK_SECRET` still holds it. Rotate more than once in a day and each replaced secret keeps signing until its own day is over. Replace the old secret there within that day, keeping any other secrets listed; `VELIRAPAY_WEBHOOK_LIVE_SECRET` and `VELIRAPAY_WEBHOOK_TEST_SECRET` take several the same way.
 
 ### Listening for events
 
